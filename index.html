@@ -1,0 +1,1736 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>lakeside.py — Seasonal Dot-Matrix Simulation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #090c0f;
+      color: #c9d1d9;
+      font-family: 'JetBrains Mono', monospace;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    /* Main vertical frame matching the 9:16 terminal/IDE aesthetic on desktop, full screen on mobile */
+    #app-container {
+      width: 100%;
+      height: 100%;
+      max-width: 540px;
+      background-color: #0b0e11;
+      display: flex;
+      flex-direction: column;
+      border-left: 1px solid #181e24;
+      border-right: 1px solid #181e24;
+      box-shadow: 0 25px 70px rgba(0, 0, 0, 0.85);
+      position: relative;
+    }
+
+    /* Top 72%: Dot-Matrix / Pixel Canvas Viewport */
+    #canvas-viewport {
+      position: relative;
+      width: 100%;
+      height: 72%;
+      background: #07090b;
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    #matrix-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      image-rendering: pixelated;
+    }
+
+    /* Subtle CRT/LED Vignette & Top-Right Timer */
+    #hud-top-right {
+      position: absolute;
+      top: 10px;
+      right: 12px;
+      font-size: 11px;
+      letter-spacing: 0.4px;
+      color: rgba(235, 244, 248, 0.82);
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.6);
+      pointer-events: none;
+      z-index: 10;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Bottom-left Telemetry Overlay matching @dwcminh.ascii */
+    #hud-bottom-left {
+      position: absolute;
+      bottom: 8px;
+      left: 10px;
+      font-size: 10.5px;
+      line-height: 1.38;
+      color: rgba(226, 236, 230, 0.86);
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.85);
+      z-index: 10;
+      pointer-events: auto;
+    }
+
+    #hud-author {
+      color: rgba(215, 230, 222, 0.78);
+      font-weight: 500;
+    }
+
+    #hud-telemetry {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .season-pill {
+      cursor: pointer;
+      padding: 0 3px;
+      border-radius: 3px;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .season-pill:hover {
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+    }
+
+    /* Interactive Quick Controls Hint (fades subtly, appears on hover/tap) */
+    #quick-controls {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      display: flex;
+      gap: 4px;
+      opacity: 0.25;
+      transition: opacity 0.25s ease;
+      z-index: 12;
+    }
+
+    #canvas-viewport:hover #quick-controls,
+    #quick-controls.active {
+      opacity: 0.92;
+    }
+
+    .ctrl-btn {
+      background: rgba(11, 14, 17, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #cbd5e1;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      cursor: pointer;
+      backdrop-filter: blur(4px);
+      transition: all 0.15s;
+    }
+
+    .ctrl-btn:hover {
+      background: rgba(45, 58, 72, 0.85);
+      color: #fff;
+      border-color: rgba(255, 255, 255, 0.35);
+    }
+
+    .ctrl-btn.active {
+      background: rgba(74, 158, 112, 0.32);
+      border-color: #6ee7b7;
+      color: #ecfdf5;
+    }
+
+    /* Status Bar Divider */
+    #status-bar {
+      height: 26px;
+      min-height: 26px;
+      background-color: #101419;
+      border-top: 1px solid #1e252d;
+      border-bottom: 1px solid #1a2027;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #9ba7b4;
+      z-index: 15;
+    }
+
+    #status-left {
+      color: #cfd8e3;
+      font-weight: 500;
+    }
+
+    #status-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #8b949e;
+      font-size: 10.5px;
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background-color: #4ade80;
+      box-shadow: 0 0 6px #4ade80;
+      display: inline-block;
+      animation: pulseDot 2s infinite ease-in-out;
+    }
+
+    .status-dot.paused {
+      background-color: #facc15;
+      box-shadow: 0 0 6px #facc15;
+      animation: none;
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+
+    /* Bottom 28%: Scrolling Syntax-Highlighted Python Code Viewer */
+    #code-panel {
+      position: relative;
+      width: 100%;
+      flex: 1;
+      background-color: #0b0e11;
+      overflow: hidden;
+      font-size: 10.5px;
+      line-height: 1.48;
+      cursor: ns-resize;
+    }
+
+    #code-scroll-track {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      will-change: transform;
+      padding: 6px 0;
+    }
+
+    .code-line {
+      display: flex;
+      white-space: pre;
+      padding: 0 10px 0 6px;
+      height: 15.5px;
+      align-items: center;
+    }
+
+    .line-num {
+      display: inline-block;
+      width: 30px;
+      min-width: 30px;
+      text-align: right;
+      padding-right: 10px;
+      color: #46505c;
+      font-size: 9.8px;
+      user-select: none;
+    }
+
+    .line-code {
+      color: #c9d1d9;
+      overflow: hidden;
+    }
+
+    /* Python Syntax Highlighting Palette (matching video's muted Monokai/OneDark hybrid) */
+    .tok-kw { color: #c792ea; }       /* def, if, for, in, return, else, and, or, not */
+    .tok-fn { color: #82aaff; }       /* function names */
+    .tok-num { color: #f78c6c; }      /* numbers */
+    .tok-str { color: #c3e88d; }      /* strings */
+    .tok-com { color: #5c6773; font-style: italic; } /* comments */
+    .tok-bi { color: #ffcb6b; }       /* builtins / uppercase constants */
+    .tok-op { color: #89ddff; }       /* operators */
+
+    /* Subtle bottom fade on code panel */
+    #code-panel::after {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 16px;
+      background: linear-gradient(to bottom, transparent, rgba(11, 14, 17, 0.85));
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="app-container">
+    <!-- Top 72%: Dot-Matrix Canvas -->
+    <div id="canvas-viewport" title="Click para cambiar estación o usar controles (1: Verano, 2: Otoño, 3: Invierno, Espacio: Pausa)">
+      <canvas id="matrix-canvas"></canvas>
+
+      <!-- Subtle Interactive Season / Mode Controls -->
+      <div id="quick-controls">
+        <button class="ctrl-btn active" data-mode="auto" id="btn-auto">auto</button>
+        <button class="ctrl-btn" data-mode="summer" id="btn-summer">summer</button>
+        <button class="ctrl-btn" data-mode="autumn" id="btn-autumn">autumn</button>
+        <button class="ctrl-btn" data-mode="winter" id="btn-winter">winter</button>
+        <button class="ctrl-btn" id="btn-matrix" title="Alternar estilo LED / Píxel">dots</button>
+      </div>
+
+      <!-- Top-right Timer -->
+      <div id="hud-top-right">t 00.00s</div>
+
+      <!-- Bottom-left Telemetry -->
+      <div id="hud-bottom-left">
+        <div id="hud-author">@dwcminh.ascii</div>
+        <div id="hud-telemetry">
+          <span id="hud-season" class="season-pill" title="Click para alternar estación">summer</span>
+          <span id="hud-stats">drops 80 &nbsp;fish 10 &nbsp;sway +0.0°</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- IDE Status Bar -->
+    <div id="status-bar">
+      <div id="status-left">lakeside.py</div>
+      <div id="status-right">
+        <span class="status-dot" id="status-dot"></span>
+        <span id="status-text">running · 30 fps</span>
+      </div>
+    </div>
+
+    <!-- Bottom 28%: Live Scrolling Python Code Viewer -->
+    <div id="code-panel">
+      <div id="code-scroll-track"></div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * LAKESIDE.PY — Interactive Seasonal Dot-Matrix Simulation
+     * Logical grid: 160 x 145 rendered onto a high-DPI canvas with:
+     * - Ordered 4x4 Bayer dithering matrix
+     * - Circular/rounded-square LED dot-matrix mask
+     * - Multi-pass soft bloom & dreamy atmospheric haze
+     * - Full 20-second seamless loop across Summer -> Autumn -> Winter -> Summer
+     */
+
+    // =========================================================================
+    // 1. PYTHON SOURCE CODE VIEWER (Exact replica of the code in the video)
+    // =========================================================================
+    const PYTHON_LINES = [
+      { n: 176, c: 'def wind(t):' },
+      { n: 177, c: '    # the breeze, in pixels of sway' },
+      { n: 178, c: '    return 0.8 * np.sin(BEAT * turns(0.15) * t) + 0.5 * np.sin(BEAT * turns(0.35) * t)' },
+      { n: 179, c: '' },
+      { n: 180, c: '# the year: which season it is in the air: one on its own, then two crossing over' },
+      { n: 181, c: 'def seasons(t):' },
+      { n: 182, c: '    # how much of each season is in the air: one on its own, then two crossing over' },
+      { n: 183, c: '    k = int((t // T_STEP) % 3)' },
+      { n: 184, c: '    m = smooth((t - k * T_STEP - T_SEASON) / T_CHANGE)' },
+      { n: 185, c: '    w = np.zeros(3, f32)' },
+      { n: 186, c: '    w[k] += 1 - m' },
+      { n: 187, c: '    w[(k + 1) % 3] += m' },
+      { n: 188, c: '    return w' },
+      { n: 189, c: '' },
+      { n: 193, c: 'def blend(w, table):' },
+      { n: 194, c: '    return (np.asarray(w, f32)[:, None] * np.array(table, f32)).sum(0)' },
+      { n: 195, c: '' },
+      { n: 197, c: 'def leafage(t):' },
+      { n: 198, c: '    # full through summer, falling all through autumn, back again as winter turns to spring' },
+      { n: 199, c: '    S, C, P = T_SEASON, T_CHANGE, T_STEP' },
+      { n: 200, c: '    if t < 3 * P - C:' },
+      { n: 201, c: '        return 1 - smooth((t - P - 0.2 * S) / (P + 0.3 * C - 0.2 * S))' },
+      { n: 202, c: '    return smooth((t - (3 * P - C)) / (0.98 * C))' },
+      { n: 203, c: '' },
+      { n: 205, c: 'def snowfall(t):' },
+      { n: 206, c: '    # the snow settles early in winter and melts as it ends' },
+      { n: 207, c: '    S, C, P = T_SEASON, T_CHANGE, T_STEP' },
+      { n: 208, c: '    return smooth((t - (2 * P - 0.4 * C)) / (0.5 * S)) * (1 - smooth((t - (2 * P + 0.2 * S)) / C))' },
+      { n: 209, c: '' },
+      { n: 211, c: 'def leaf_litter(t):' },
+      { n: 212, c: '    # fallen leaves gather in the grass through autumn and are gone under the snow' },
+      { n: 213, c: '    S, C, P = T_SEASON, T_CHANGE, T_STEP' },
+      { n: 214, c: '    return smooth((t - (P + 0.15 * S)) / (0.7 * S)) * (1 - smooth((t - (2 * P + 0.2 * S)) / C))' },
+      { n: 215, c: '' },
+      { n: 254, c: '        self.h3 = cell_hash(XX, YY, 10)' },
+      { n: 255, c: '        self.drift = 0.7 * ten(CROWNS, XX * 1.3 + 50, YY * 2.6) + 0.3 * cell_hash(XX, YY, 3)' },
+      { n: 256, c: '        self.wood()' },
+      { n: 257, c: '        self.leaves()' },
+      { n: 258, c: '' },
+      { n: 259, c: '# the willow: the trunk, its two long branches, the twigs that branch off them' },
+      { n: 261, c: 'def wood(self):' },
+      { n: 262, c: '    left = 116 + 1.5 * np.sin(YY * 0.08) - 9 * smooth((YY - 104) / 24)' },
+      { n: 263, c: '    trunk = (XX >= left) & (YY <= 127 + 1.2 * np.sin(XX * 0.8))' },
+      { n: 264, c: '    self.limb_a = [(115, 58), (98, 28), (58, 34), (4, 60)]          # the low branch' },
+      { n: 265, c: '    self.limb_b = [(122, 28), (100, 2), (56, -2), (-6, 6)]          # the high branch' },
+      { n: 266, c: '    sa = np.linspace(0, 1, 120)' },
+      { n: 267, c: '    pa = bez(self.limb_a, sa)' },
+      { n: 268, c: '    limbs = thick(pa, 3.2, 1.4) | thick(bez(self.limb_b, np.linspace(0, 1, 120)), 3.0, 1.2)' },
+      { n: 269, c: '    limbs |= self.twigs()' },
+      { n: 270, c: '    m = trunk | limbs' },
+      { n: 271, c: '    grain = tex(BARK, XX * 3.5, YY * 0.35)' },
+      { n: 272, c: '    img = c(0.13, 0.09, 0.06)[None, None] * (0.45 + 1.0 * grain)[..., None]' },
+      { n: 273, c: '    img = np.broadcast_to(img, (PH, PW, 3)).copy()' },
+      { n: 274, c: '' },
+      { n: 438, c: '# the lake: the far shore mirrored, long ripples, the sun\'s path glittering' },
+      { n: 439, c: '' },
+      { n: 440, c: 'def lake(self, img, t, w):' },
+      { n: 441, c: '    y, x = YY[FAR:], XX[FAR:]' },
+      { n: 442, c: '    d = (y - FAR) / (PH - FAR)' },
+      { n: 443, c: '    near = smooth((d - 0.48) / 0.45)' },
+      { n: 444, c: '    water = blend(w, WATER_FAR) * (1 - near) + blend(w, WATER_NEAR) * near' },
+      { n: 445, c: '    wob = 1.2 * np.sin(y * 0.9 + BEAT * turns(0.9) * t) + 0.8 * np.sin(y * 0.42 - t)' },
+      { n: 446, c: '    src = np.clip((FAR - 1 - np.round(y - FAR) * 1.3), 0, FAR - 1).astype(int)' },
+      { n: 447, c: '    refl = img[src, np.clip(x + np.round(wob), 0, PW - 1).astype(int)]' },
+      { n: 448, c: '    k = (0.55 * (1 - smooth((y - FAR) / 12)))[..., None]' },
+      { n: 449, c: '    water = water * (1 - k) + refl * 0.8 * k' },
+      { n: 450, c: '    r = tex(RIPPLES, x * 0.3 + NT * turns(0.1) * t / LOOP, y * 4)' },
+      { n: 451, c: '' },
+      { n: 461, c: '        if 0 <= xx < dx + PW and FAR <= yy < dy + PH:' },
+      { n: 462, c: '            img[yy - dy, xx - dx] = img[yy - dy, xx - dx] * (1 - a) + c(SPARK) * a' },
+      { n: 463, c: '    return int(spark.sum())' },
+      { n: 464, c: '' },
+      { n: 465, c: '# the grass: patches of sun through the leaves, fallen leaves in autumn, snow in winter' },
+      { n: 466, c: '' },
+      { n: 467, c: 'def meadow(self, img, t, w, leaf, snow, seat_x):' },
+      { n: 468, c: '    s = self.scene' },
+      { n: 469, c: '    wd = wind(t)' },
+      { n: 470, c: '    shade = (smooth((YY - s.shore + 3) / 22) * 0.62 + 0.28 * smooth((XX - 60) / 55))' },
+      { n: 471, c: '    lit = smooth(ten(DAPPLE, XX * 0.9 + wd * 1.5, YY * 2.2) - shade) / 0.5)' },
+      { n: 472, c: '    sun_g = blend(w, GRASS_SUN) - blend(w, GRASS_TIPS) * (s.h > 0.86)[..., None]' },
+      { n: 473, c: '    col = (sun_g * lit[..., None] + blend(w, GRASS_SHADE) * (1 - lit[..., None]))' },
+      { n: 474, c: '    edge = (YY > s.shore + 1) & (YY <= s.shore + 4)             # the blades' },
+      { n: 475, c: '    col[edge] = col[edge] * 0.5 + blend(w, GRASS_EDGE) * 0.5' },
+      { n: 476, c: '    low = s.grass & (YY > s.shore + 3)' },
+      { n: 477, c: '    litter = low & (s.h2 < (0.07 + 0.80 * smooth((YY - 120) / 40)) * leaf_litter(t))' },
+      { n: 478, c: '' },
+      { n: 495, c: '    a = np.arctan2(YY - sun[1], XX - sun[0])' },
+      { n: 496, c: '    D = (0.5 + 0.5 * np.sin(a * 23 + 1.3)) * (0.5 + 0.5 * np.sin(a * 41 + 0.4))' },
+      { n: 497, c: '    beam = smooth((d - 0.42) / 0.3) * smooth((YY - 24) / 20) * (1 - 0.6 * smooth(YY / 120))' },
+      { n: 498, c: '    img = beam[..., None] * blend(w, BEAM) * float(np.dot(w, BEAM_K))' },
+      { n: 499, c: '    return beam' },
+      { n: 500, c: '' },
+      { n: 501, c: '# the swing: two ropes from the branch, a plank seat, rocking in the breeze' },
+      { n: 502, c: '' },
+      { n: 503, c: 'def swing(self, img, t, snow):' },
+      { n: 504, c: '    s = self.scene' },
+      { n: 505, c: '    th = 0.065 * np.sin(TAU * t / SWING_PERIOD)' },
+      { n: 506, c: '    ends = []' },
+      { n: 507, c: '    for rx in ROPES:' },
+      { n: 508, c: '        ky = s.knot_y(rx)' },
+      { n: 509, c: '        L = SEAT_Y - ky' },
+      { n: 510, c: '        ex, ey = rx + L * np.sin(th), ky + L * np.cos(th)' },
+      { n: 511, c: '        ends.append((ex, ey))' },
+      { n: 512, c: '        # the rope down to a knot, then in two to the front and the back of the seat' },
+      { n: 513, c: '        for yy in range(int(round(ky)), int(round(ey)) - 3):' },
+      { n: 514, c: '            q = (yy - ky) / (ey - ky)' },
+      { n: 515, c: '            img[yy, int(round(rx + (ex - rx) * q))] = ROPE_LIT if yy % 3 else ROPE_DARK' },
+      { n: 516, c: '' },
+      { n: 529, c: '        img[ys - 1, cap] = SNOW_LIT' },
+      { n: 530, c: '        img[ys, cap] = (0.88, 0.84, 0.92)' },
+      { n: 531, c: '    return np.degrees(th), (x0 + x1) / 2' },
+      { n: 532, c: '' },
+      { n: 533, c: '# the leaves: clumps lit through by the sun, gone in winter: the long fronds sway' },
+      { n: 534, c: '' },
+      { n: 535, c: 'def canopy(self, img, t, w, leaf):' },
+      { n: 536, c: '    s = self.scene' },
+      { n: 537, c: '    dens = s.density(t)' },
+      { n: 538, c: '    wd = wind(t)' },
+      { n: 539, c: '    f = ten(FOLIAGE, XX * 1.6 + wd * 1.5 * (0.6 + 0.4 * np.sin(YY * 0.15 + XX * 0.08)))' },
+      { n: 540, c: '    on = (dens * (0.45 + f) > 0.62) & (s.h3 < leaf)' },
+      { n: 541, c: '    sunward = np.exp(-np.hypot(XX - SUN[0], YY - SUN[1]) / 70)' },
+      { n: 542, c: '    b = 0.18 + 0.55 * np.clip(1.4 - 0.5 * dens, 0, 1) + 0.45 * (f - 0.5) + 0.22 * sunward' },
+      { n: 543, c: '    b = b + 0.1 * (cell_hash(XX, YY, np.floor(t * 5.0 * h_5)) - 0.05)' },
+      { n: 544, c: '    col = sum(w[i] * ramp(b, LEAF_STOPS[i]) for i in range(3) if w[i] > 0)' },
+      { n: 545, c: '    img[on] = col[on]' },
+      { n: 546, c: '' },
+      { n: 570, c: 'def falling(self, img, t):' },
+      { n: 571, c: '    seen = 0' },
+      { n: 572, c: '    for d in self.drops:' },
+      { n: 573, c: '        age = (t - d["t0"]) % LOOP' },
+      { n: 574, c: '        if age > d["fall"] + T_REST:' },
+      { n: 575, c: '            continue' },
+      { n: 576, c: '        seen += 1' },
+      { n: 577, c: '        x1 = d["x0"] + d["amp"] * np.sin(TAU * d["turns"] * d["ph"]) + d["drift"]' },
+      { n: 578, c: '        if age < d["fall"]:' },
+      { n: 579, c: '            s = age / d["fall"]' },
+      { n: 580, c: '            x = d["x0"] + d["amp"] * np.sin(TAU * d["turns"] * s + d["ph"]) + d["drift"] * s' },
+      { n: 581, c: '            y = d["y0"] + (d["y1"] - d["y0"]) * s' },
+      { n: 582, c: '            flat = np.sin(s * TAU * d["turns"] + d["ph"]) < -0.2' },
+      { n: 583, c: '            col, a = (d["col"] if flat else tuple(c * 0.45 for c in d["col"])), 1.0' },
+      { n: 584, c: '        elif d["water"]:' },
+      { n: 623, c: '        ring &= (YY >= FAR) & ~self.scene.grass' },
+      { n: 624, c: '        img[ring] = img[ring] * (1 - k * (1 - u)) + c(0.80, 0.94, 0.88) * k * (1 - u)' },
+      { n: 625, c: '' },
+      { n: 626, c: 'def fish(self, img, t):' },
+      { n: 627, c: '    # a fish leaps out in an arc and dives back in, splashing as it leaves and arrives' },
+      { n: 628, c: '    for t0, x0, y0, way in JUMPS:' },
+      { n: 629, c: '        age = t - t0' },
+      { n: 630, c: '        if not -0.05 < age < T_LEAP + 1.4:' },
+      { n: 631, c: '            continue' },
+      { n: 632, c: '        x1 = x0 + way * 18' },
+      { n: 633, c: '        for at, sx in ((0.0, x0), (T_LEAP, x1)):' },
+      { n: 634, c: '            a = age - at' },
+      { n: 635, c: '            if 0 <= a < 1.3:' },
+      { n: 636, c: '                self.ripple(img, sx, y0, a / 1.3, 0.95)' },
+      { n: 637, c: '            if 0 <= a < 0.55:' },
+      { n: 638, c: '                for j in range(9):' },
+      { n: 639, c: '                    dx = (j - 4) * 0.9 + way * 0.8' },
+      { n: 640, c: '                    hy = (3 + (j % 3) * 2) * 4 * (a / 0.55) * (1 - a / 0.55)' },
+      { n: 641, c: '' },
+      { n: 665, c: 'def butterfly(self, img, t):' },
+      { n: 666, c: '    if not T_BUTTERFLY[0] < t < T_BUTTERFLY[1]:' },
+      { n: 667, c: '        return' },
+      { n: 668, c: '    q = (t - T_BUTTERFLY[0]) / (T_BUTTERFLY[1] - T_BUTTERFLY[0])' },
+      { n: 669, c: '    x = 2 + 161 * q + np.sin(q * TAU * 2)' },
+      { n: 670, c: '    y = 158 + 5 * np.sin(q * TAU * 1.5 + 0.5) - 2 * np.sin(t * 5)' },
+      { n: 671, c: '    xi, yi = int(round(x)), int(round(y))' },
+      { n: 672, c: '    wings = [(-1, -1), (-2, -1), (-1, 0), (1, 0)] if np.sin(t * TAU * 4) > 0 else [(-1, -1)]' },
+      { n: 673, c: '    for dx, dy in wings:' },
+      { n: 674, c: '        if 0 <= xi + dx < PW:' },
+      { n: 675, c: '            img[yi + dy, xi + dx] = WING' },
+      { n: 676, c: '    if 0 <= xi < PW:' },
+      { n: 677, c: '        img[yi, xi] = (0.18, 0.12, 0.08)' },
+      { n: 678, c: '' },
+      { n: 730, c: '    q = np.clip((img + (BAYER - 0.5)[..., None] * 0.30) * 32).astype(int), 0, 31)' },
+      { n: 731, c: '    pix = PALETTE[NEAREST[q[..., 0], q[..., 1], q[..., 2]]]' },
+      { n: 732, c: '    surf = pygame.surfarray.make_surface((pix * 255).astype(np.uint8).transpose(1, 0, 2))' },
+      { n: 733, c: '    pygame.transform.scale(surf, (self.w, self.h), self.out)' },
+      { n: 734, c: '    self.out.blit(self.dots, (0, 0), special_flags=pygame.BLEND_MULT)' },
+      { n: 735, c: '    # a soft dreamy haze: a blurred copy laid over the dots, filling the dark gaps' },
+      { n: 736, c: '    haze = pygame.surfarray.make_surface((np.clip(self.blur(pix, SOFT), 0, 1) * 255).astype(np.uint8))' },
+      { n: 737, c: '    haze = pygame.transform.smoothscale(haze, (self.w, self.h))' },
+      { n: 738, c: '    haze.set_alpha(int(SOFT * 255))' },
+      { n: 739, c: '    self.out.blit(haze, (0, 0))' },
+      { n: 740, c: '    shine = np.clip(pix - 0.76, 0, None) * 1.8' },
+      { n: 741, c: '    bloom = (self.blur(shine, 1) * 0.45 + self.blur(shine, 4) * 0.4 + self.blur(shine, 10) * 0.3)' },
+      { n: 742, c: '    glow = pygame.surfarray.make_surface((np.clip(bloom, 0, 1) * 255).astype(np.uint8))' },
+      { n: 743, c: '    glow = pygame.transform.smoothscale(glow, (self.w, self.h))' },
+      { n: 744, c: '    self.out.blit(glow, (0, 0), special_flags=pygame.BLEND_ADD)' }
+    ];
+
+    function highlightPython(line) {
+      if (!line) return '';
+      let escaped = line
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+      // Split comment if present
+      const comIdx = escaped.indexOf('#');
+      let codePart = comIdx >= 0 ? escaped.slice(0, comIdx) : escaped;
+      let comPart = comIdx >= 0 ? `<span class="tok-com">${escaped.slice(comIdx)}</span>` : '';
+
+      // Highlight strings
+      codePart = codePart.replace(/(".*?"|'.*?')/g, '<span class="tok-str">$1</span>');
+
+      // Highlight keywords
+      codePart = codePart.replace(
+        /\b(def|if|elif|else|for|in|return|and|or|not|True|False|None|continue)\b/g,
+        '<span class="tok-kw">$1</span>'
+      );
+
+      // Highlight function names after def or before (
+      codePart = codePart.replace(
+        /\b([a-z_][a-z0-9_]*)(?=\s*\()/g,
+        '<span class="tok-fn">$1</span>'
+      );
+
+      // Highlight uppercase constants
+      codePart = codePart.replace(
+        /\b([A-Z][A-Z0-9_]{1,})\b/g,
+        '<span class="tok-bi">$1</span>'
+      );
+
+      // Highlight numbers
+      codePart = codePart.replace(
+        /\b(\d+(?:\.\d+)?)\b/g,
+        '<span class="tok-num">$1</span>'
+      );
+
+      return codePart + comPart;
+    }
+
+    const codeTrack = document.getElementById('code-scroll-track');
+    function initCodeViewer() {
+      const doubled = [...PYTHON_LINES, ...PYTHON_LINES];
+      codeTrack.innerHTML = doubled.map(item => `
+        <div class="code-line">
+          <span class="line-num">${item.n}</span>
+          <span class="line-code">${highlightPython(item.c)}</span>
+        </div>
+      `).join('');
+    }
+    initCodeViewer();
+
+    // =========================================================================
+    // 2. MATHEMATICAL HELPERS, NOISE & BAYER DITHERING
+    // =========================================================================
+    const PW = 160; // Logical horizontal pixel-matrix resolution
+    const PH = 148; // Logical vertical pixel-matrix resolution
+    const TAU = Math.PI * 2;
+    const LOOP = 20.0; // Seamless 20-second loop matching video
+
+    function clamp(v, lo, hi) {
+      return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    function smooth(x) {
+      const t = clamp(x, 0, 1);
+      return t * t * (3 - 2 * t);
+    }
+
+    function lerp(a, b, t) {
+      return a + (b - a) * t;
+    }
+
+    function mixColor(c1, c2, t) {
+      return [
+        c1[0] + (c2[0] - c1[0]) * t,
+        c1[1] + (c2[1] - c1[1]) * t,
+        c1[2] + (c2[2] - c1[2]) * t
+      ];
+    }
+
+    // Deterministic hash for cell textures
+    function hash2(x, y, seed = 0) {
+      let n = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(seed | 0, 1442695041);
+      n = (n ^ (n >>> 13)) >>> 0;
+      n = Math.imul(n, 1274126177) >>> 0;
+      return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+    }
+
+    // Smooth value noise
+    function vnoise(x, y, seed = 0) {
+      const xi = Math.floor(x);
+      const yi = Math.floor(y);
+      const xf = x - xi;
+      const yf = y - yi;
+      const u = xf * xf * (3 - 2 * xf);
+      const v = yf * yf * (3 - 2 * yf);
+      const a = hash2(xi, yi, seed);
+      const b = hash2(xi + 1, yi, seed);
+      const c = hash2(xi, yi + 1, seed);
+      const d = hash2(xi + 1, yi + 1, seed);
+      return lerp(lerp(a, b, u), lerp(c, d, u), v);
+    }
+
+    // 2-octave fBM matching `ten(...)` in lakeside.py
+    function fbm(x, y, seed = 0) {
+      return 0.65 * vnoise(x, y, seed) + 0.35 * vnoise(x * 2.03 + 11.3, y * 2.07 + 5.7, seed + 17);
+    }
+
+    // 4x4 Ordered Bayer Dithering Matrix (normalized -0.5 .. +0.5)
+    const BAYER_4X4 = [
+      [ 0/16 - 0.5,  8/16 - 0.5,  2/16 - 0.5, 10/16 - 0.5],
+      [12/16 - 0.5,  4/16 - 0.5, 14/16 - 0.5,  6/16 - 0.5],
+      [ 3/16 - 0.5, 11/16 - 0.5,  1/16 - 0.5,  9/16 - 0.5],
+      [15/16 - 0.5,  7/16 - 0.5, 13/16 - 0.5,  5/16 - 0.5]
+    ];
+
+    // =========================================================================
+    // 3. SEASONAL PALETTES & BLENDING (Summer [0], Autumn [1], Winter [2])
+    // =========================================================================
+    const PAL = {
+      SKY_TOP: [
+        [0.44, 0.58, 0.42], // Summer soft sage-olive sky
+        [0.42, 0.32, 0.28], // Autumn warm dusky amber-slate
+        [0.54, 0.60, 0.67]  // Winter crisp cool grey-blue
+      ],
+      SKY_HORIZON: [
+        [0.86, 0.92, 0.72], // Summer bright golden-green horizon
+        [0.95, 0.66, 0.38], // Autumn glowing apricot-gold horizon
+        [0.84, 0.88, 0.93]  // Winter luminous pale silver-blue
+      ],
+      BEAM: [
+        [0.98, 1.00, 0.78], // Summer warm sunbeams
+        [1.00, 0.80, 0.48], // Autumn golden-orange beams
+        [0.90, 0.95, 1.00]  // Winter pale silver shafts
+      ],
+      BEAM_K: [0.44, 0.48, 0.32],
+      FAR_TREES: [
+        [0.24, 0.35, 0.25], // Summer distant forest
+        [0.34, 0.23, 0.18], // Autumn distant russet trees
+        [0.36, 0.41, 0.48]  // Winter misty blue-grey treeline
+      ],
+      WATER_FAR: [
+        [0.52, 0.68, 0.60], // Summer misty teal-sage water
+        [0.64, 0.52, 0.46], // Autumn amber-tinted reflection water
+        [0.64, 0.71, 0.78]  // Winter icy slate water
+      ],
+      WATER_NEAR: [
+        [0.16, 0.32, 0.34], // Summer deep emerald-teal water
+        [0.20, 0.24, 0.30], // Autumn deep indigo-slate water
+        [0.22, 0.29, 0.38]  // Winter cold steel-blue water
+      ],
+      GRASS_SUN: [
+        [0.56, 0.74, 0.26], // Summer vibrant sunlit grass
+        [0.62, 0.48, 0.22], // Autumn golden-ochre grass
+        [0.48, 0.54, 0.58]  // Winter frosted grass
+      ],
+      GRASS_SHADE: [
+        [0.14, 0.26, 0.14], // Summer deep mossy shade
+        [0.20, 0.18, 0.12], // Autumn earthy umber shade
+        [0.18, 0.22, 0.26]  // Winter cold shadow
+      ],
+      GRASS_EDGE: [
+        [0.36, 0.52, 0.20],
+        [0.44, 0.34, 0.16],
+        [0.42, 0.48, 0.54]
+      ],
+      LEAF_DARK: [
+        [0.12, 0.27, 0.12], // Summer deep willow green
+        [0.42, 0.12, 0.06], // Autumn deep crimson-rust
+        [0.30, 0.34, 0.38]  // Winter sparse twig tint
+      ],
+      LEAF_MID: [
+        [0.34, 0.56, 0.20], // Summer lush mid green
+        [0.84, 0.34, 0.09], // Autumn rich burnt orange
+        [0.55, 0.60, 0.66]
+      ],
+      LEAF_LIT: [
+        [0.74, 0.92, 0.38], // Summer glowing lime-gold tips
+        [1.00, 0.74, 0.22], // Autumn bright golden-amber tips
+        [0.85, 0.90, 0.95]
+      ]
+    };
+
+    function blendPalette(w, key) {
+      const t = PAL[key];
+      if (typeof t[0] === 'number') {
+        return w[0] * t[0] + w[1] * t[1] + w[2] * t[2];
+      }
+      return [
+        w[0] * t[0][0] + w[1] * t[1][0] + w[2] * t[2][0],
+        w[0] * t[0][1] + w[1] * t[1][1] + w[2] * t[2][1],
+        w[0] * t[0][2] + w[1] * t[1][2] + w[2] * t[2][2]
+      ];
+    }
+
+    // Seasonal weights over the 20s loop
+    const T_STEP = LOOP / 3;
+    const T_SEASON = T_STEP * 0.62;
+    const T_CHANGE = T_STEP * 0.38;
+
+    function getSeasons(t, forcedMode) {
+      if (forcedMode === 'summer') return [1, 0, 0];
+      if (forcedMode === 'autumn') return [0, 1, 0];
+      if (forcedMode === 'winter') return [0, 0, 1];
+
+      const k = Math.floor((t / T_STEP) % 3);
+      const localT = t - k * T_STEP;
+      const m = smooth((localT - T_SEASON) / T_CHANGE);
+      const w = [0, 0, 0];
+      w[k] += 1 - m;
+      w[(k + 1) % 3] += m;
+      return w;
+    }
+
+    // =========================================================================
+    // 4. PRECOMPUTED STATIC GEOMETRY (Tree Trunk, Limbs, Canopy Mask, Shore)
+    // =========================================================================
+    const FAR = 63; // Horizon / far shore Y coordinate
+    const SUN = [22, 16]; // Upper-left sun origin for god-rays
+    const ROPES = [60, 74]; // Swing rope attachment X coordinates on main branch
+    const SEAT_Y = 93;
+    const SWING_PERIOD = 5.0;
+
+    // Precomputed buffers for fast 30fps pixel synthesis
+    const staticBarkMask = new Uint8Array(PW * PH);
+    const staticBarkShade = new Float32Array(PW * PH);
+    const staticSnowCapMask = new Uint8Array(PW * PH);
+    const staticShoreY = new Float32Array(PW);
+    const staticFarTreeY = new Float32Array(PW);
+    const staticCanopyBase = new Float32Array(PW * PH);
+    const staticHash1 = new Float32Array(PW * PH);
+    const staticHash2 = new Float32Array(PW * PH);
+    const staticHash3 = new Float32Array(PW * PH);
+
+    // Cubic Bezier helper
+    function evalBezier(pts, s) {
+      const u = 1 - s;
+      const tt = s * s;
+      const uu = u * u;
+      const uuu = uu * u;
+      const ttt = tt * s;
+      const x = uuu * pts[0][0] + 3 * uu * s * pts[1][0] + 3 * u * tt * pts[2][0] + ttt * pts[3][0];
+      const y = uuu * pts[0][1] + 3 * uu * s * pts[1][1] + 3 * u * tt * pts[2][1] + ttt * pts[3][1];
+      return [x, y];
+    }
+
+    const LIMB_A = [[124, 58], [98, 34], [62, 36], [14, 54]];  // Main branch holding swing
+    const LIMB_B = [[128, 34], [102, 8], [62, 4], [12, 14]];    // Upper arching branch
+    const LIMB_C = [[122, 72], [104, 62], [86, 65], [72, 76]];  // Lower right sub-branch
+
+    // Find Y coordinate on Limb A for swing knots
+    function getKnotY(rx) {
+      let bestY = 36;
+      let bestDist = 999;
+      for (let i = 0; i <= 120; i++) {
+        const [bx, by] = evalBezier(LIMB_A, i / 120);
+        const d = Math.abs(bx - rx);
+        if (d < bestDist) {
+          bestDist = d;
+          bestY = by;
+        }
+      }
+      return bestY;
+    }
+    const KNOT_Y = [getKnotY(ROPES[0]), getKnotY(ROPES[1])];
+
+    // Hanging willow vine strands
+    const VINES = [];
+    function buildSceneGeometry() {
+      // 1. Far shore silhouette & foreground meadow shoreline
+      for (let x = 0; x < PW; x++) {
+        const n1 = Math.sin(x * 0.08) * 2.5 + Math.cos(x * 0.19) * 1.8 + vnoise(x * 0.14, 3.1, 4) * 5.5;
+        staticFarTreeY[x] = FAR - 3 - Math.max(0, n1);
+        staticShoreY[x] = 109 + Math.sin(x * 0.045 + 0.6) * 2.2 + Math.cos(x * 0.11) * 1.0;
+      }
+
+      // 2. Random hashes per pixel
+      for (let y = 0; y < PH; y++) {
+        for (let x = 0; x < PW; x++) {
+          const idx = y * PW + x;
+          staticHash1[idx] = hash2(x, y, 1);
+          staticHash2[idx] = hash2(x, y, 7);
+          staticHash3[idx] = hash2(x, y, 13);
+        }
+      }
+
+      // 3. Gnarled Willow Trunk on the right side
+      for (let y = 0; y < PH; y++) {
+        for (let x = 0; x < PW; x++) {
+          const idx = y * PW + x;
+          const rootFlare = 11 * smooth((y - 102) / 26);
+          const trunkLeft = 119 + 2.2 * Math.sin(y * 0.09) - rootFlare;
+          const trunkRight = 148 + 3.0 * Math.sin(y * 0.07 + 1.2) + rootFlare * 0.6;
+          const baseBottom = 128 + 1.8 * Math.sin(x * 0.55);
+          if (x >= trunkLeft && x <= trunkRight && y >= 14 && y <= baseBottom) {
+            staticBarkMask[idx] = 1;
+            const grain = fbm(x * 0.45, y * 0.12, 21);
+            const rimLight = smooth((trunkLeft + 6 - x) / 6);
+            staticBarkShade[idx] = 0.25 + 0.55 * grain + 0.35 * rimLight;
+          }
+        }
+      }
+
+      // 4. Paint thick arching limbs & twigs
+      function stampLimb(pts, rStart, rEnd) {
+        for (let i = 0; i <= 180; i++) {
+          const s = i / 180;
+          const [cx, cy] = evalBezier(pts, s);
+          const r = lerp(rStart, rEnd, s);
+          const minX = Math.max(0, Math.floor(cx - r - 1));
+          const maxX = Math.min(PW - 1, Math.ceil(cx + r + 1));
+          const minY = Math.max(0, Math.floor(cy - r - 1));
+          const maxY = Math.min(PH - 1, Math.ceil(cy + r + 1));
+          for (let y = minY; y <= maxY; y++) {
+            for (let x = minX; x <= maxX; x++) {
+              const d = Math.hypot(x - cx, y - cy);
+              if (d <= r) {
+                const idx = y * PW + x;
+                staticBarkMask[idx] = 1;
+                const topLight = clamp(0.65 - (y - cy) / (r * 1.6), 0.15, 0.95);
+                staticBarkShade[idx] = Math.max(staticBarkShade[idx], topLight * (0.7 + 0.3 * fbm(x * 0.3, y * 0.3, 9)));
+              }
+            }
+          }
+        }
+      }
+
+      stampLimb(LIMB_A, 3.6, 1.1);
+      stampLimb(LIMB_B, 3.3, 1.0);
+      stampLimb(LIMB_C, 2.2, 0.8);
+
+      // Secondary twigs branching off limbs
+      const twigSpecs = [
+        [[92, 35], [84, 24], [74, 18], [64, 16]],
+        [[72, 36], [62, 26], [52, 22], [42, 22]],
+        [[46, 40], [36, 33], [26, 31], [16, 34]],
+        [[95, 12], [85, 4], [72, 0], [58, 2]],
+        [[112, 24], [104, 14], [96, 8], [88, 4]]
+      ];
+      twigSpecs.forEach(tw => stampLimb(tw, 1.3, 0.5));
+
+      // Compute snow-cap pixels along the top edge of bark
+      for (let y = 1; y < PH - 1; y++) {
+        for (let x = 0; x < PW; x++) {
+          const idx = y * PW + x;
+          if (staticBarkMask[idx] === 1 && staticBarkMask[(y - 1) * PW + x] === 0) {
+            staticSnowCapMask[idx] = 1;
+            if (y > 2 && hash2(x, y, 55) > 0.35) {
+              staticSnowCapMask[(y - 1) * PW + x] = 1;
+            }
+          }
+        }
+      }
+
+      // 5. Generate Hanging Willow Vines across the upper & right canopy
+      for (let i = 0; i < 68; i++) {
+        const vx = 4 + i * 2.28 + (hash2(i, 1, 31) - 0.5) * 2.0;
+        // Anchor along the arching branches or upper canopy
+        const archY = vx < 65
+          ? lerp(18, 8, vx / 65) + Math.sin(vx * 0.08) * 5
+          : lerp(8, 26, (vx - 65) / 95);
+        const topY = Math.max(0, archY - 6 - hash2(i, 2, 31) * 10);
+        // Leave an open window around the swing seat (x: 52..82) so the swing stands out clearly!
+        const inSwingWindow = (vx > 50 && vx < 84);
+        const maxLen = inSwingWindow
+          ? 24 + hash2(i, 3, 31) * 16
+          : (vx > 105 ? 58 + hash2(i, 3, 31) * 34 : 36 + hash2(i, 3, 31) * 32);
+
+        VINES.push({
+          x: vx,
+          topY,
+          len: maxLen,
+          phase: hash2(i, 4, 31) * TAU,
+          freq: 0.7 + hash2(i, 5, 31) * 0.6,
+          thick: hash2(i, 6, 31) > 0.55 ? 1.4 : 0.95
+        });
+      }
+
+      // 6. Canopy Clump Density Field
+      for (let y = 0; y < PH; y++) {
+        for (let x = 0; x < PW; x++) {
+          const idx = y * PW + x;
+          // Arching crown envelope
+          const crownArch = y < (44 - 0.18 * Math.max(0, 95 - x) + 12 * Math.sin(x * 0.035));
+          const rightCluster = (x > 98 && y < 86);
+          const leftCluster = (x < 46 && y < 62);
+          let base = 0;
+          if (crownArch) base = Math.max(base, 0.78 * (1 - y / 56));
+          if (rightCluster) base = Math.max(base, 0.72 * smooth((x - 96) / 22) * (1 - y / 92));
+          if (leftCluster) base = Math.max(base, 0.68 * smooth((48 - x) / 24) * (1 - y / 68));
+          // Carve out swing clearing
+          const swingClear = Math.exp(-Math.pow((x - 67) / 16, 2) - Math.pow((y - 68) / 26, 2));
+          staticCanopyBase[idx] = Math.max(0, base * (1 - 0.85 * swingClear));
+        }
+      }
+    }
+    buildSceneGeometry();
+
+    // =========================================================================
+    // 5. DYNAMIC PARTICLES (Falling Leaves, Water Ripples, Leaping Fish, Snow)
+    // =========================================================================
+    const NUM_DROPS = 80;
+    const drops = [];
+    for (let i = 0; i < NUM_DROPS; i++) {
+      const x0 = 8 + hash2(i, 10, 99) * 142;
+      const y0 = 14 + hash2(i, 11, 99) * 34;
+      const inLake = x0 < 112 && hash2(i, 12, 99) > 0.32;
+      const y1 = inLake
+        ? (FAR + 6 + hash2(i, 13, 99) * 36)
+        : (110 + hash2(i, 13, 99) * 32);
+      drops.push({
+        t0: hash2(i, 14, 99) * LOOP,
+        fall: 4.2 + hash2(i, 15, 99) * 3.8,
+        x0,
+        y0,
+        y1,
+        amp: 2.2 + hash2(i, 16, 99) * 3.5,
+        turns: 1.5 + hash2(i, 17, 99) * 2.0,
+        ph: hash2(i, 18, 99) * TAU,
+        drift: (hash2(i, 19, 99) - 0.35) * 12,
+        water: inLake,
+        hueSeed: hash2(i, 20, 99)
+      });
+    }
+
+    // Leaping Fish Schedule (10 scheduled jumps across the 20s loop)
+    const JUMPS = [];
+    for (let i = 0; i < 10; i++) {
+      JUMPS.push({
+        t0: (i * 2.0 + 0.6) % LOOP,
+        x0: 22 + hash2(i, 30, 77) * 74,
+        y0: 74 + hash2(i, 31, 77) * 24,
+        way: hash2(i, 32, 77) > 0.5 ? 1 : -1
+      });
+    }
+
+    // Snowflakes
+    const NUM_SNOW = 140;
+    const snowFlakes = [];
+    for (let i = 0; i < NUM_SNOW; i++) {
+      snowFlakes.push({
+        x: hash2(i, 40, 88) * PW,
+        y: hash2(i, 41, 88) * PH,
+        vy: 6.5 + hash2(i, 42, 88) * 9.5,
+        vx: -2.0 + hash2(i, 43, 88) * 4.5,
+        ph: hash2(i, 44, 88) * TAU,
+        big: hash2(i, 45, 88) > 0.78
+      });
+    }
+
+    // =========================================================================
+    // 6. MAIN FRAME SYNTHESIS & DOT-MATRIX + BLOOM RENDERING
+    // =========================================================================
+    const canvas = document.getElementById('matrix-canvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+
+    // Offscreen logical pixel canvas (160 x 148)
+    const pixCanvas = document.createElement('canvas');
+    pixCanvas.width = PW;
+    pixCanvas.height = PH;
+    const pixCtx = pixCanvas.getContext('2d');
+    const pixImgData = pixCtx.createImageData(PW, PH);
+
+    // Offscreen bloom & haze canvases
+    const bloomCanvas = document.createElement('canvas');
+    bloomCanvas.width = PW;
+    bloomCanvas.height = PH;
+    const bloomCtx = bloomCanvas.getContext('2d');
+    const bloomImgData = bloomCtx.createImageData(PW, PH);
+
+    // Precomputed LED dot-grid overlay pattern
+    let dotPatternCanvas = document.createElement('canvas');
+    let dotMode = true; // true = crisp circular LED dots, false = soft pixel grid
+
+    // Float RGB buffer for the 160x148 frame
+    const frameRGB = new Float32Array(PW * PH * 3);
+    const beamMask = new Float32Array(PW * PH);
+
+    function setPixel(x, y, r, g, b) {
+      if (x < 0 || x >= PW || y < 0 || y >= PH) return;
+      const idx = (y * PW + x) * 3;
+      frameRGB[idx] = r;
+      frameRGB[idx + 1] = g;
+      frameRGB[idx + 2] = b;
+    }
+
+    function blendPixel(x, y, r, g, b, alpha) {
+      if (x < 0 || x >= PW || y < 0 || y >= PH) return;
+      const idx = (y * PW + x) * 3;
+      const inv = 1 - alpha;
+      frameRGB[idx] = frameRGB[idx] * inv + r * alpha;
+      frameRGB[idx + 1] = frameRGB[idx + 1] * inv + g * alpha;
+      frameRGB[idx + 2] = frameRGB[idx + 2] * inv + b * alpha;
+    }
+
+    function addPixel(x, y, r, g, b) {
+      if (x < 0 || x >= PW || y < 0 || y >= PH) return;
+      const idx = (y * PW + x) * 3;
+      frameRGB[idx] += r;
+      frameRGB[idx + 1] += g;
+      frameRGB[idx + 2] += b;
+    }
+
+    // Concentric water ripple helper
+    function drawRipple(cx, cy, progress, strength) {
+      const maxR = 11.5;
+      const r = 1.2 + progress * maxR;
+      const fade = (1 - progress) * strength;
+      if (fade <= 0.02) return;
+
+      const minX = Math.max(0, Math.floor(cx - r - 2));
+      const maxX = Math.min(PW - 1, Math.ceil(cx + r + 2));
+      const minY = Math.max(FAR, Math.floor(cy - r * 0.45 - 2));
+      const maxY = Math.min(PH - 1, Math.ceil(cy + r * 0.45 + 2));
+
+      for (let y = minY; y <= maxY; y++) {
+        if (y >= staticShoreY[Math.floor(cx)] + 1) continue;
+        for (let x = minX; x <= maxX; x++) {
+          const dist = Math.hypot(x - cx, (y - cy) / 0.36);
+          const band = Math.abs(dist - r);
+          if (band < 0.85) {
+            const k = (1 - band / 0.85) * fade * 0.65;
+            blendPixel(x, y, 0.85, 0.96, 0.90, k);
+          }
+        }
+      }
+    }
+
+    function renderSimulation(t, forcedMode) {
+      const w = getSeasons(t, forcedMode);
+      const wd = 0.8 * Math.sin(TAU * 0.15 * t) + 0.5 * Math.sin(TAU * 0.35 * t);
+
+      // Seasonal curves matching leafage(t), snowfall(t), leaf_litter(t)
+      let leafAmt, snowAmt, litterAmt;
+      if (forcedMode === 'summer') {
+        leafAmt = 1.0; snowAmt = 0.0; litterAmt = 0.0;
+      } else if (forcedMode === 'autumn') {
+        leafAmt = 0.68; snowAmt = 0.0; litterAmt = 0.85;
+      } else if (forcedMode === 'winter') {
+        leafAmt = 0.04; snowAmt = 0.95; litterAmt = 0.05;
+      } else {
+        const S = T_SEASON, C = T_CHANGE, P = T_STEP;
+        leafAmt = t < (3 * P - C)
+          ? 1 - smooth((t - P - 0.2 * S) / (P + 0.3 * C - 0.2 * S))
+          : smooth((t - (3 * P - C)) / (0.98 * C));
+        snowAmt = smooth((t - (2 * P - 0.4 * C)) / (0.5 * S)) * (1 - smooth((t - (2 * P + 0.2 * S)) / C));
+        litterAmt = smooth((t - (P + 0.15 * S)) / (0.7 * S)) * (1 - smooth((t - (2 * P + 0.2 * S)) / C));
+      }
+
+      const skyTop = blendPalette(w, 'SKY_TOP');
+      const skyHor = blendPalette(w, 'SKY_HORIZON');
+      const beamCol = blendPalette(w, 'BEAM');
+      const beamK = blendPalette(w, 'BEAM_K');
+      const farTreeCol = blendPalette(w, 'FAR_TREES');
+
+      // -----------------------------------------------------------------------
+      // PASS 1: Sky Gradient, Volumetric God-Rays & Distant Shoreline Trees
+      // -----------------------------------------------------------------------
+      for (let y = 0; y < FAR; y++) {
+        const grad = smooth(y / FAR);
+        const baseSky = mixColor(skyTop, skyHor, grad);
+
+        for (let x = 0; x < PW; x++) {
+          const idx = y * PW + x;
+          // Volumetric sunbeams radiating from upper-left SUN = (22, 16)
+          const ang = Math.atan2(y - SUN[1], x - SUN[0]);
+          const rayPattern = (0.5 + 0.5 * Math.sin(ang * 21 + 1.2 + wd * 0.05)) *
+                             (0.5 + 0.5 * Math.sin(ang * 37 + 0.4));
+          const distFade = Math.exp(-Math.hypot(x - SUN[0], y - SUN[1]) / 88);
+          const beam = Math.pow(rayPattern, 1.35) * distFade * beamK * (0.4 + 0.6 * smooth(y / 14));
+          beamMask[idx] = beam;
+
+          let r = baseSky[0] + beamCol[0] * beam;
+          let g = baseSky[1] + beamCol[1] * beam;
+          let b = baseSky[2] + beamCol[2] * beam;
+
+          // Bright solar glow core near upper-left
+          const sunCore = Math.exp(-Math.hypot(x - 18, y - 14) / 14) * 0.45;
+          r += beamCol[0] * sunCore;
+          g += beamCol[1] * sunCore;
+          b += beamCol[2] * sunCore;
+
+          // Far shoreline treeline silhouette
+          if (y >= staticFarTreeY[x]) {
+            const mist = 0.35 + 0.25 * (1 - smooth((y - staticFarTreeY[x]) / 6));
+            r = lerp(farTreeCol[0], skyHor[0], mist);
+            g = lerp(farTreeCol[1], skyHor[1], mist);
+            b = lerp(farTreeCol[2], skyHor[2], mist);
+          }
+
+          setPixel(x, y, r, g, b);
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // PASS 2: Lake Surface, Reflections & Glittering Sun Path
+      // -----------------------------------------------------------------------
+      const waterFar = blendPalette(w, 'WATER_FAR');
+      const waterNear = blendPalette(w, 'WATER_NEAR');
+
+      for (let y = FAR; y < PH; y++) {
+        const d = (y - FAR) / (PH - FAR);
+        const near = smooth((d - 0.35) / 0.55);
+        const baseWater = mixColor(waterFar, waterNear, near);
+        const wob = 1.3 * Math.sin(y * 0.85 + TAU * 0.45 * t) + 0.8 * Math.sin(y * 0.38 - t * 1.4);
+        const srcY = clamp(Math.round(FAR - 1 - (y - FAR) * 1.25), 0, FAR - 1);
+        const reflK = 0.58 * (1 - smooth((y - FAR) / 26));
+
+        for (let x = 0; x < PW; x++) {
+          const srcX = clamp(Math.round(x + wob), 0, PW - 1);
+          const sIdx = (srcY * PW + srcX) * 3;
+
+          let r = baseWater[0] * (1 - reflK) + frameRGB[sIdx] * 0.82 * reflK;
+          let g = baseWater[1] * (1 - reflK) + frameRGB[sIdx + 1] * 0.82 * reflK;
+          let b = baseWater[2] * (1 - reflK) + frameRGB[sIdx + 2] * 0.82 * reflK;
+
+          // Horizontal water ripple bands
+          const rip = fbm(x * 0.22 + t * 0.65, y * 1.85, 61);
+          const ripHighlight = smooth((rip - 0.56) / 0.25) * 0.16 * (1 - near * 0.4);
+          r += beamCol[0] * ripHighlight;
+          g += beamCol[1] * ripHighlight;
+          b += beamCol[2] * ripHighlight;
+
+          // Sparkling sun path glittering across the water
+          const sunPathCenter = 24 + (y - FAR) * 0.28 + Math.sin(y * 0.22 + t) * 2.5;
+          const pathWidth = 10 + (y - FAR) * 0.34;
+          const inPath = Math.exp(-Math.pow((x - sunPathCenter) / pathWidth, 2));
+          const sparkleNoise = hash2(x, y, Math.floor(t * 7.5));
+          if (inPath > 0.25 && sparkleNoise > (0.945 - inPath * 0.055)) {
+            const spark = (0.45 + 0.55 * inPath) * (1 - snowAmt * 0.25);
+            r += beamCol[0] * spark;
+            g += beamCol[1] * spark;
+            b += beamCol[2] * spark;
+          }
+
+          // Soft horizon mist over far water
+          const farMist = Math.exp(-(y - FAR) / 5.5) * 0.28;
+          r = lerp(r, skyHor[0], farMist);
+          g = lerp(g, skyHor[1], farMist);
+          b = lerp(b, skyHor[2], farMist);
+
+          setPixel(x, y, r, g, b);
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // PASS 3: Foreground Meadow Bank, Dappled Sun, Autumn Litter & Winter Snow
+      // -----------------------------------------------------------------------
+      const grassSun = blendPalette(w, 'GRASS_SUN');
+      const grassShade = blendPalette(w, 'GRASS_SHADE');
+      const grassEdge = blendPalette(w, 'GRASS_EDGE');
+
+      for (let x = 0; x < PW; x++) {
+        const shore = staticShoreY[x];
+        const startY = Math.floor(shore);
+        for (let y = startY; y < PH; y++) {
+          const idx = y * PW + x;
+          const shade = smooth((y - shore + 2) / 22) * 0.58 + 0.30 * smooth((x - 62) / 55);
+          const dapple = fbm(x * 0.14 + wd * 0.35, y * 0.38, 19);
+          const lit = smooth((dapple - shade * 0.72) / 0.32);
+
+          let col = mixColor(grassShade, grassSun, lit);
+
+          // Grass blade texture & tips
+          const blade = staticHash1[idx];
+          if (y <= shore + 3) {
+            col = mixColor(col, grassEdge, 0.52);
+          } else if (blade > 0.78) {
+            col = mixColor(col, grassSun, 0.25);
+          }
+
+          // Fallen autumn leaves gathering in the grass
+          if (y > shore + 3 && litterAmt > 0.02) {
+            const thresh = (0.08 + 0.76 * smooth((y - 114) / 30)) * litterAmt;
+            if (staticHash2[idx] < thresh) {
+              const leafChoice = staticHash3[idx];
+              const lCol = leafChoice > 0.6
+                ? [0.95, 0.56, 0.16]
+                : (leafChoice > 0.28 ? [0.80, 0.28, 0.10] : [0.56, 0.18, 0.08]);
+              col = mixColor(col, lCol, 0.88);
+            }
+          }
+
+          // Winter snow blanket accumulating on meadow
+          if (snowAmt > 0.02) {
+            const snowCover = smooth((snowAmt * 1.25 - 0.15 * staticHash1[idx] - 0.12 * (1 - lit)));
+            if (snowCover > 0.05) {
+              const snowLit = [0.92, 0.95, 0.99];
+              const snowShade = [0.68, 0.75, 0.86];
+              const sCol = mixColor(snowShade, snowLit, 0.35 + 0.65 * lit);
+              col = mixColor(col, sCol, snowCover * 0.94);
+            }
+          }
+
+          setPixel(x, y, col[0], col[1], col[2]);
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // PASS 4: Falling Leaves & Water Ripples (before swing/canopy foreground)
+      // -----------------------------------------------------------------------
+      let activeDrops = 0;
+      const T_REST = 2.6;
+      for (let i = 0; i < drops.length; i++) {
+        const d = drops[i];
+        const age = (t - d.t0 + LOOP) % LOOP;
+        if (age > d.fall + T_REST) continue;
+
+        // Mostly active in summer/autumn, sparse in deep winter
+        if (leafAmt < 0.12 && d.hueSeed > leafAmt * 6) continue;
+        activeDrops++;
+
+        if (age < d.fall) {
+          const s = age / d.fall;
+          const lx = Math.round(d.x0 + d.amp * Math.sin(TAU * d.turns * s + d.ph) + d.drift * s);
+          const ly = Math.round(d.y0 + (d.y1 - d.y0) * s);
+          const flat = Math.sin(s * TAU * d.turns + d.ph) < -0.15;
+          const baseLeaf = d.hueSeed > 0.5
+            ? blendPalette(w, 'LEAF_LIT')
+            : blendPalette(w, 'LEAF_MID');
+          const mult = flat ? 1.0 : 0.52;
+          setPixel(lx, ly, baseLeaf[0] * mult, baseLeaf[1] * mult, baseLeaf[2] * mult);
+        } else if (d.water) {
+          const restAge = age - d.fall;
+          const endX = d.x0 + d.amp * Math.sin(TAU * d.turns + d.ph) + d.drift;
+          drawRipple(endX, d.y1, restAge / T_REST, 0.75);
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // PASS 5: Leaping Fish & Splashes in the Lake
+      // -----------------------------------------------------------------------
+      const T_LEAP = 0.72;
+      let activeFishEvents = 0;
+      for (let i = 0; i < JUMPS.length; i++) {
+        const jp = JUMPS[i];
+        let age = t - jp.t0;
+        if (age < -LOOP / 2) age += LOOP;
+        if (age > LOOP / 2) age -= LOOP;
+
+        if (age < -0.05 || age > T_LEAP + 1.4) continue;
+        activeFishEvents++;
+        const x1 = jp.x0 + jp.way * 16;
+
+        // Entry and exit water ripples & splash droplets
+        const events = [[0.0, jp.x0], [T_LEAP, x1]];
+        for (let e = 0; e < 2; e++) {
+          const a = age - events[e][0];
+          const sx = events[e][1];
+          if (a >= 0 && a < 1.3) {
+            drawRipple(sx, jp.y0, a / 1.3, 0.92);
+          }
+          if (a >= 0 && a < 0.52) {
+            const p = a / 0.52;
+            for (let j = 0; j < 7; j++) {
+              const dx = Math.round(sx + (j - 3) * 0.85 + jp.way * 0.6);
+              const hy = (2.5 + (j % 3) * 1.6) * 4 * p * (1 - p);
+              const dy = Math.round(jp.y0 - hy);
+              blendPixel(dx, dy, 0.90, 0.98, 0.95, (1 - p) * 0.85);
+            }
+          }
+        }
+
+        // Leaping fish body arc
+        if (age >= 0 && age <= T_LEAP) {
+          const u = age / T_LEAP;
+          const fx = Math.round(jp.x0 + jp.way * 16 * u);
+          const fy = Math.round(jp.y0 - 11.5 * 4 * u * (1 - u));
+          setPixel(fx, fy, 0.78, 0.88, 0.92);
+          setPixel(fx - jp.way, fy, 0.42, 0.54, 0.62);
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // PASS 6: Willow Trunk, Branches & Winter Snow Caps
+      // -----------------------------------------------------------------------
+      for (let i = 0; i < PW * PH; i++) {
+        if (staticBarkMask[i] === 1) {
+          const sh = staticBarkShade[i];
+          let r = 0.24 * sh + w[1] * 0.04;
+          let g = 0.17 * sh;
+          let b = 0.12 * sh + w[2] * 0.05;
+
+          if (staticSnowCapMask[i] === 1 && snowAmt > 0.1) {
+            const sc = smooth((snowAmt - 0.1) / 0.5);
+            r = lerp(r, 0.92, sc);
+            g = lerp(g, 0.95, sc);
+            b = lerp(b, 0.99, sc);
+          }
+          const idx = i * 3;
+          frameRGB[idx] = r;
+          frameRGB[idx + 1] = g;
+          frameRGB[idx + 2] = b;
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // PASS 7: Wooden Swing Rocking Gently on Two Ropes
+      // -----------------------------------------------------------------------
+      const th = 0.065 * Math.sin(TAU * t / SWING_PERIOD);
+      const ends = [];
+      for (let rIdx = 0; rIdx < 2; rIdx++) {
+        const rx = ROPES[rIdx];
+        const ky = KNOT_Y[rIdx];
+        const L = SEAT_Y - ky;
+        const ex = rx + L * Math.sin(th);
+        const ey = ky + L * Math.cos(th);
+        ends.push([ex, ey]);
+
+        const yStart = Math.round(ky);
+        const yEnd = Math.round(ey) - 3;
+        for (let yy = yStart; yy <= yEnd; yy++) {
+          const q = (yy - ky) / (ey - ky);
+          const xx = Math.round(rx + (ex - rx) * q);
+          if (yy % 3 === 0) {
+            setPixel(xx, yy, 0.42, 0.34, 0.24);
+          } else {
+            setPixel(xx, yy, 0.66, 0.55, 0.39);
+          }
+        }
+        // V-bridle ropes down to front and back of plank seat
+        const bx = Math.round(ex);
+        const by = Math.round(ey);
+        setPixel(bx - 1, by - 2, 0.56, 0.46, 0.32);
+        setPixel(bx + 1, by - 2, 0.56, 0.46, 0.32);
+        setPixel(bx - 1, by - 1, 0.56, 0.46, 0.32);
+        setPixel(bx + 1, by - 1, 0.56, 0.46, 0.32);
+      }
+
+      // Wooden plank seat
+      const seatX0 = Math.round(ends[0][0]) - 2;
+      const seatX1 = Math.round(ends[1][0]) + 2;
+      const seatMidY = Math.round((ends[0][1] + ends[1][1]) * 0.5);
+      for (let sx = seatX0; sx <= seatX1; sx++) {
+        setPixel(sx, seatMidY, 0.58, 0.38, 0.21);
+        setPixel(sx, seatMidY + 1, 0.34, 0.21, 0.11);
+        if (snowAmt > 0.15) {
+          const sc = smooth((snowAmt - 0.15) / 0.45);
+          blendPixel(sx, seatMidY - 1, 0.94, 0.96, 1.0, sc);
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // PASS 8: Willow Canopy Clumps & Swaying Hanging Vines
+      // -----------------------------------------------------------------------
+      const leafDark = blendPalette(w, 'LEAF_DARK');
+      const leafMid = blendPalette(w, 'LEAF_MID');
+      const leafLit = blendPalette(w, 'LEAF_LIT');
+
+      // Upper canopy foliage clusters
+      if (leafAmt > 0.03) {
+        for (let y = 0; y < 96; y++) {
+          for (let x = 0; x < PW; x++) {
+            const idx = y * PW + x;
+            const base = staticCanopyBase[idx];
+            if (base <= 0.02) continue;
+
+            const swayX = x + wd * 1.4 * (0.5 + 0.5 * Math.sin(y * 0.14));
+            const n = fbm(swayX * 0.18, y * 0.22, 43);
+            const density = base * (0.48 + n);
+
+            if (density > 0.44 && staticHash3[idx] < leafAmt * 1.15) {
+              const sunward = Math.exp(-Math.hypot(x - SUN[0], y - SUN[1]) / 74);
+              const shimmer = 0.08 * Math.sin(t * 4.5 + staticHash1[idx] * TAU);
+              const b = clamp(0.18 + 0.65 * (n - 0.25) + 0.42 * sunward + shimmer, 0, 1);
+
+              const col = b < 0.48
+                ? mixColor(leafDark, leafMid, b / 0.48)
+                : mixColor(leafMid, leafLit, (b - 0.48) / 0.52);
+
+              setPixel(x, y, col[0], col[1], col[2]);
+            }
+          }
+        }
+      }
+
+      // Hanging weeping-willow vines swaying in the wind
+      for (let i = 0; i < VINES.length; i++) {
+        const v = VINES[i];
+        const vineSteps = Math.floor(v.len);
+        for (let s = 0; s < vineSteps; s++) {
+          const frac = s / vineSteps;
+          const yy = Math.round(v.topY + s);
+          if (yy < 0 || yy >= PH) continue;
+
+          // Pendulum-like wind sway along the hanging vine
+          const sway = (wd * 1.85 + 0.65 * Math.sin(t * v.freq + v.phase)) * Math.pow(frac, 1.35);
+          const xx = Math.round(v.x + sway);
+          if (xx < 0 || xx >= PW) continue;
+
+          // Bare hanging twig in winter, lush leafy frond in summer/autumn
+          const hasLeaf = (leafAmt > 0.06) && (hash2(i, s, 91) < leafAmt * (1.08 - 0.25 * frac));
+          if (!hasLeaf) {
+            if (s % 2 === 0 || v.thick > 1.1) {
+              blendPixel(xx, yy, 0.24, 0.20, 0.17, 0.72);
+            }
+            continue;
+          }
+
+          const sunward = Math.exp(-Math.hypot(xx - SUN[0], yy - SUN[1]) / 78);
+          const b = clamp(0.26 + 0.42 * sunward + 0.28 * (1 - frac) + 0.12 * Math.sin(s * 0.5 + v.phase), 0, 1);
+          const col = b < 0.45
+            ? mixColor(leafDark, leafMid, b / 0.45)
+            : mixColor(leafMid, leafLit, (b - 0.45) / 0.55);
+
+          setPixel(xx, yy, col[0], col[1], col[2]);
+          if (v.thick > 1.15 && hash2(i, s, 92) > 0.38) {
+            setPixel(xx + 1, yy, col[0] * 0.85, col[1] * 0.85, col[2] * 0.85);
+          }
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // PASS 9: Fluttering Summer Butterfly
+      // -----------------------------------------------------------------------
+      const bStart = 1.2, bEnd = 7.8;
+      if (w[0] > 0.35 && t > bStart && t < bEnd) {
+        const q = (t - bStart) / (bEnd - bStart);
+        const bx = Math.round(14 + 128 * q + Math.sin(q * TAU * 2) * 3);
+        const by = Math.round(104 + 6 * Math.sin(q * TAU * 1.5 + 0.5) - 2.5 * Math.sin(t * 5));
+        const flap = Math.sin(t * TAU * 4.5) > 0;
+        const wings = flap ? [[-1, -1], [-2, -1], [-1, 0], [1, -1], [1, 0]] : [[-1, -1], [0, -1]];
+        for (let k = 0; k < wings.length; k++) {
+          setPixel(bx + wings[k][0], by + wings[k][1], 0.98, 0.88, 0.44);
+        }
+        setPixel(bx, by, 0.22, 0.15, 0.10);
+      }
+
+      // -----------------------------------------------------------------------
+      // PASS 10: Drifting Winter Snowflakes
+      // -----------------------------------------------------------------------
+      if (snowAmt > 0.05) {
+        for (let i = 0; i < snowFlakes.length; i++) {
+          const sf = snowFlakes[i];
+          if (hash2(i, 77, 12) > snowAmt * 1.15) continue;
+
+          const sy = Math.floor((sf.y + t * sf.vy) % PH);
+          const sx = Math.floor(((sf.x + t * sf.vx + Math.sin(t * 1.4 + sf.ph) * 2.2) % PW + PW) % PW);
+          const alpha = clamp(snowAmt * (sf.big ? 0.92 : 0.68), 0, 1);
+
+          blendPixel(sx, sy, 0.95, 0.97, 1.0, alpha);
+          if (sf.big) {
+            blendPixel(sx + 1, sy, 0.88, 0.92, 0.98, alpha * 0.65);
+            blendPixel(sx, sy + 1, 0.88, 0.92, 0.98, alpha * 0.65);
+          }
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // PASS 11: Ordered Bayer Dithering, Quantization & Bright Bloom Extraction
+      // -----------------------------------------------------------------------
+      const pData = pixImgData.data;
+      const bData = bloomImgData.data;
+
+      for (let y = 0; y < PH; y++) {
+        const bRow = BAYER_4X4[y & 3];
+        for (let x = 0; x < PW; x++) {
+          const pIdx = y * PW + x;
+          const rgbIdx = pIdx * 3;
+          const rgbaIdx = pIdx * 4;
+          const dither = bRow[x & 3] * 0.085;
+
+          // Quantize to 24 levels per channel for authentic pixel-art color banding
+          const qr = Math.round(clamp(frameRGB[rgbIdx] + dither, 0, 1) * 24) / 24;
+          const qg = Math.round(clamp(frameRGB[rgbIdx + 1] + dither, 0, 1) * 24) / 24;
+          const qb = Math.round(clamp(frameRGB[rgbIdx + 2] + dither, 0, 1) * 24) / 24;
+
+          pData[rgbaIdx] = qr * 255;
+          pData[rgbaIdx + 1] = qg * 255;
+          pData[rgbaIdx + 2] = qb * 255;
+          pData[rgbaIdx + 3] = 255;
+
+          // Extract highlights above 0.72 for multi-radius bloom
+          const sr = Math.max(0, qr - 0.70) * 2.4;
+          const sg = Math.max(0, qg - 0.70) * 2.4;
+          const sb = Math.max(0, qb - 0.70) * 2.4;
+
+          bData[rgbaIdx] = clamp(sr, 0, 1) * 255;
+          bData[rgbaIdx + 1] = clamp(sg, 0, 1) * 255;
+          bData[rgbaIdx + 2] = clamp(sb, 0, 1) * 255;
+          bData[rgbaIdx + 3] = 255;
+        }
+      }
+
+      pixCtx.putImageData(pixImgData, 0, 0);
+      bloomCtx.putImageData(bloomImgData, 0, 0);
+
+      // Update live telemetry HUD
+      const swayDeg = (th * 180 / Math.PI);
+      const swaySign = swayDeg >= 0 ? '+' : '';
+      let activeSeasonName = 'summer';
+      if (w[1] > w[0] && w[1] >= w[2]) activeSeasonName = 'autumn';
+      else if (w[2] > w[0] && w[2] > w[1]) activeSeasonName = 'winter';
+
+      document.getElementById('hud-season').textContent = activeSeasonName;
+      document.getElementById('hud-stats').innerHTML =
+        `drops ${String(activeDrops).padStart(2, '0')} &nbsp;fish ${String(activeFishEvents).padStart(2, '0')} &nbsp;sway ${swaySign}${swayDeg.toFixed(1)}°`;
+    }
+
+    // =========================================================================
+    // 7. HIGH-DPI COMPOSITOR (LED Dot-Matrix Mask + Dreamy Haze + Bloom)
+    // =========================================================================
+    function rebuildDotPattern(width, height) {
+      dotPatternCanvas.width = width;
+      dotPatternCanvas.height = height;
+      const dCtx = dotPatternCanvas.getContext('2d');
+
+      const cellW = width / PW;
+      const cellH = height / PH;
+
+      dCtx.fillStyle = '#06080a';
+      dCtx.fillRect(0, 0, width, height);
+
+      if (dotMode) {
+        // Crisp rounded-square / circular LED cells with subtle gap
+        const padX = cellW * 0.13;
+        const padY = cellH * 0.13;
+        const r = Math.min(cellW, cellH) * 0.34;
+        dCtx.fillStyle = '#ffffff';
+
+        for (let y = 0; y < PH; y++) {
+          const py = y * cellH + padY;
+          const h = cellH - padY * 2;
+          for (let x = 0; x < PW; x++) {
+            const px = x * cellW + padX;
+            const w = cellW - padX * 2;
+            dCtx.beginPath();
+            dCtx.roundRect(px, py, w, h, r);
+            dCtx.fill();
+          }
+        }
+      } else {
+        // Fine square pixel grid mode
+        const pad = Math.max(0.5, cellW * 0.06);
+        dCtx.fillStyle = '#ffffff';
+        for (let y = 0; y < PH; y++) {
+          for (let x = 0; x < PW; x++) {
+            dCtx.fillRect(x * cellW + pad, y * cellH + pad, cellW - pad * 2, cellH - pad * 2);
+          }
+        }
+      }
+    }
+
+    function resizeCanvas() {
+      const viewport = document.getElementById('canvas-viewport');
+      const rect = viewport.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.floor(rect.width * dpr));
+      const h = Math.max(1, Math.floor(rect.height * dpr));
+
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+        rebuildDotPattern(w, h);
+      }
+    }
+
+    function compositeToScreen() {
+      const w = canvas.width;
+      const h = canvas.height;
+      if (w === 0 || h === 0) return;
+
+      // 1. Draw crisp pixelated base frame
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1.0;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(pixCanvas, 0, 0, w, h);
+
+      // 2. Multiply with LED dot-matrix grid mask
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.drawImage(dotPatternCanvas, 0, 0, w, h);
+
+      // 3. Soft dreamy haze filling dark dot gaps (matching `SOFT = 0.24` in lakeside.py)
+      ctx.globalCompositeOperation = 'screen';
+      ctx.imageSmoothingEnabled = true;
+      ctx.filter = 'blur(3px)';
+      ctx.globalAlpha = 0.25;
+      ctx.drawImage(pixCanvas, 0, 0, w, h);
+
+      // 4. Multi-pass additive bloom on bright sunbeams & water sparkles
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.filter = 'blur(4px)';
+      ctx.globalAlpha = 0.45;
+      ctx.drawImage(bloomCanvas, 0, 0, w, h);
+
+      ctx.filter = 'blur(12px)';
+      ctx.globalAlpha = 0.38;
+      ctx.drawImage(bloomCanvas, 0, 0, w, h);
+
+      // Reset context state
+      ctx.filter = 'none';
+      ctx.globalAlpha = 1.0;
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    // =========================================================================
+    // 8. ANIMATION LOOP, CODE AUTO-SCROLL & USER INTERACTIVITY
+    // =========================================================================
+    let simTime = 0.0;
+    let lastTimestamp = null;
+    let isPaused = false;
+    let forcedSeason = 'auto'; // 'auto' | 'summer' | 'autumn' | 'winter'
+    let codeScrollY = 0;
+
+    const timerEl = document.getElementById('hud-top-right');
+    const statusDot = document.getElementById('status-dot');
+    const statusText = document.getElementById('status-text');
+    const modeButtons = document.querySelectorAll('.ctrl-btn[data-mode]');
+
+    function setSeasonMode(mode) {
+      forcedSeason = mode;
+      modeButtons.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === mode);
+      });
+    }
+
+    modeButtons.forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setSeasonMode(btn.dataset.mode);
+      });
+    });
+
+    document.getElementById('btn-matrix').addEventListener('click', (e) => {
+      e.stopPropagation();
+      dotMode = !dotMode;
+      e.target.textContent = dotMode ? 'dots' : 'grid';
+      rebuildDotPattern(canvas.width, canvas.height);
+    });
+
+    // Clicking the season pill in HUD cycles through Auto -> Summer -> Autumn -> Winter
+    document.getElementById('hud-season').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const order = ['auto', 'summer', 'autumn', 'winter'];
+      const next = order[(order.indexOf(forcedSeason) + 1) % order.length];
+      setSeasonMode(next);
+    });
+
+    // Clicking anywhere on the canvas toggles pause/resume
+    document.getElementById('canvas-viewport').addEventListener('click', () => {
+      isPaused = !isPaused;
+      statusDot.classList.toggle('paused', isPaused);
+      statusText.textContent = isPaused ? 'paused · 30 fps' : 'running · 30 fps';
+    });
+
+    // Manual wheel scrubbing on code panel
+    document.getElementById('code-panel').addEventListener('wheel', (e) => {
+      const halfHeight = codeTrack.scrollHeight / 2;
+      if (halfHeight > 0) {
+        codeScrollY = (codeScrollY + e.deltaY * 0.5 + halfHeight) % halfHeight;
+        codeTrack.style.transform = `translate3d(0, -${codeScrollY}px, 0)`;
+      }
+    }, { passive: true });
+
+    // Keyboard shortcuts: 1 (Summer), 2 (Autumn), 3 (Winter), 0 (Auto), Space (Pause)
+    window.addEventListener('keydown', (e) => {
+      if (e.key === '1') setSeasonMode('summer');
+      else if (e.key === '2') setSeasonMode('autumn');
+      else if (e.key === '3') setSeasonMode('winter');
+      else if (e.key === '0' || e.key.toLowerCase() === 'a') setSeasonMode('auto');
+      else if (e.code === 'Space') {
+        e.preventDefault();
+        isPaused = !isPaused;
+        statusDot.classList.toggle('paused', isPaused);
+        statusText.textContent = isPaused ? 'paused · 30 fps' : 'running · 30 fps';
+      }
+    });
+
+    window.addEventListener('resize', resizeCanvas);
+
+    // 30 FPS throttled animation loop matching `-- running · 30 fps`
+    const TARGET_FPS = 30;
+    const FRAME_INTERVAL = 1000 / TARGET_FPS;
+    let accumulator = 0;
+
+    function animate(timestamp) {
+      if (lastTimestamp === null) lastTimestamp = timestamp;
+      const dt = Math.min(timestamp - lastTimestamp, 100);
+      lastTimestamp = timestamp;
+
+      if (!isPaused) {
+        accumulator += dt;
+        if (accumulator >= FRAME_INTERVAL) {
+          const stepSec = accumulator / 1000;
+          accumulator %= FRAME_INTERVAL;
+
+          simTime = (simTime + stepSec) % LOOP;
+          timerEl.textContent = `t ${simTime.toFixed(2).padStart(5, '0')}s`;
+
+          // Render simulation frame & composite LED matrix + bloom
+          renderSimulation(simTime, forcedSeason);
+          compositeToScreen();
+
+          // Smooth continuous upward scrolling of Python source code
+          const halfHeight = codeTrack.scrollHeight / 2;
+          if (halfHeight > 0) {
+            codeScrollY = (codeScrollY + stepSec * 22) % halfHeight;
+            codeTrack.style.transform = `translate3d(0, -${codeScrollY.toFixed(1)}px, 0)`;
+          }
+        }
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    window.onload = function () {
+      resizeCanvas();
+      renderSimulation(0, forcedSeason);
+      compositeToScreen();
+      requestAnimationFrame(animate);
+    };
+  </script>
+</body>
+</html>
